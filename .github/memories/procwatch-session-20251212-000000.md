@@ -188,16 +188,40 @@ dotnet build
 - Batch writes: 100 events or 2 second timeout
 - Prevents blocking ETW callbacks
 
-### EF Performance
+### EF Core Best Practices
+- **NEVER use EnsureCreatedAsync() with migrations** - EnsureCreated() creates schema directly, then migrations fail with "table already exists"
+- Use only MigrateAsync() - it handles both creating new databases and applying migrations
 - Disable AutoDetectChangesEnabled for bulk inserts
 - Use indexes on query patterns (SessionId+Timestamp)
 - SQLite works well for write-heavy workloads with proper batching
 
-### TraceEvent Patterns
+### TraceEvent ETW Critical Issues
 - Requires elevation for kernel providers
 - Check with WindowsPrincipal.IsInRole()
 - Use unique session GUID to avoid conflicts
 - Degrade gracefully if elevation check fails
+- **CRITICAL: EnableKernelProvider() overwrites previous calls** - must combine all keywords in single call:
+  ```csharp
+  // WRONG - only last call takes effect, missing file I/O events
+  session.EnableKernelProvider(Keywords.FileIO);
+  session.EnableKernelProvider(Keywords.Registry);
+  
+  // CORRECT - combine all keywords with bitwise OR
+  session.EnableKernelProvider(
+      Keywords.FileIO | 
+      Keywords.Registry | 
+      Keywords.ImageLoad |
+      Keywords.Process);
+  ```
+
+### Logging with Spectre.Console
+- Console logging interferes with Spectre.Console Live UI - dashboard gets pushed off screen
+- Use Serilog with file sink only: `Log.Logger = new LoggerConfiguration().WriteTo.File(path)`
+- Clear default providers: `logging.ClearProviders()` in ConfigureLogging
+- Call `UseSerilog()` after ConfigureLogging
+- Always `Log.CloseAndFlush()` in finally block
+- Need `Microsoft.Extensions.Logging` namespace for ClearProviders()
+- Packages: Serilog.Extensions.Hosting + Serilog.Sinks.File
 
 ### WMI Reliability
 - More reliable than Process.GetProcesses() for children

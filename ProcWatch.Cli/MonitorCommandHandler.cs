@@ -1,12 +1,14 @@
 using Spectre.Console;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using ProcWatch.MonitorService;
 using ProcWatch.MonitorService.Services;
 using ProcWatch.MonitorService.Data;
 using Microsoft.EntityFrameworkCore;
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using Serilog;
 
 namespace ProcWatch.Cli;
 
@@ -68,6 +70,10 @@ public static class MonitorCommandHandler
         _startTime = DateTime.Now;
         _cts = new CancellationTokenSource();
 
+        // Setup log file path
+        var logTimestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        var logFilePath = Path.Combine(Directory.GetCurrentDirectory(), $"procwatch-{logTimestamp}.log");
+
         // Setup Ctrl+C handler
         Console.CancelKeyPress += (sender, e) =>
         {
@@ -78,6 +84,7 @@ public static class MonitorCommandHandler
         AnsiConsole.MarkupLine($"[cyan]ProcWatch Starting...[/]");
         AnsiConsole.MarkupLine($"  Target PID: [yellow]{pid}[/]");
         AnsiConsole.MarkupLine($"  Database: [yellow]{Path.GetFullPath(dbPath)}[/]");
+        AnsiConsole.MarkupLine($"  Log File: [yellow]{logFilePath}[/]");
         AnsiConsole.MarkupLine($"  Include Children: [yellow]{!noChildren}[/]");
         AnsiConsole.MarkupLine($"  Interval: [yellow]{intervalMs}ms[/]");
         if (maxEvents > 0)
@@ -88,8 +95,21 @@ public static class MonitorCommandHandler
 
         try
         {
+            // Configure Serilog
+            Log.Logger = new LoggerConfiguration()
+                .MinimumLevel.Information()
+                .WriteTo.File(logFilePath,
+                    outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
+                .CreateLogger();
+
             // Build host
             var host = Host.CreateDefaultBuilder()
+                .ConfigureLogging(logging =>
+                {
+                    // Remove all console logging
+                    logging.ClearProviders();
+                })
+                .UseSerilog()
                 .ConfigureServices((context, services) =>
                 {
                     // Configure monitoring options
@@ -139,6 +159,11 @@ public static class MonitorCommandHandler
         catch (Exception ex)
         {
             AnsiConsole.MarkupLine($"[red]Error: {ex.Message}[/]");
+        }
+        finally
+        {
+            // Flush and close log
+            Log.CloseAndFlush();
         }
 
         // Print summary

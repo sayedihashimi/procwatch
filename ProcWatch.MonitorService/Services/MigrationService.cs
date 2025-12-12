@@ -23,17 +23,10 @@ public class MigrationService : IHostedService
 
         try
         {
-            _logger.LogInformation("Ensuring database is created and migrations are applied");
+            _logger.LogInformation("Ensuring database is created via migrations");
 
-            // Ensure database is created
-            await dbContext.Database.EnsureCreatedAsync(cancellationToken);
-
-            // Apply any pending migrations
-            if ((await dbContext.Database.GetPendingMigrationsAsync(cancellationToken)).Any())
-            {
-                _logger.LogInformation("Applying pending migrations");
-                await dbContext.Database.MigrateAsync(cancellationToken);
-            }
+            // Apply migrations (this will create the database if it doesn't exist)
+            await dbContext.Database.MigrateAsync(cancellationToken);
 
             _logger.LogInformation("Database is ready");
         }

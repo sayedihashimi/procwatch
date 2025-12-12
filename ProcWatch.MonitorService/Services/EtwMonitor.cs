@@ -51,20 +51,13 @@ public class EtwMonitor : IDisposable
             
             _logger.LogInformation("Starting ETW session: {SessionName}", sessionName);
 
-            // Enable File I/O provider
+            // Enable kernel providers with all keywords combined
             _session.EnableKernelProvider(
                 KernelTraceEventParser.Keywords.FileIOInit | 
                 KernelTraceEventParser.Keywords.FileIO |
-                KernelTraceEventParser.Keywords.DiskFileIO);
-
-            // Enable Image Load provider
-            _session.EnableKernelProvider(KernelTraceEventParser.Keywords.ImageLoad);
-
-            // Enable Registry provider
-            _session.EnableKernelProvider(KernelTraceEventParser.Keywords.Registry);
-
-            // Enable Process/Thread for better tracking
-            _session.EnableKernelProvider(
+                KernelTraceEventParser.Keywords.DiskFileIO |
+                KernelTraceEventParser.Keywords.ImageLoad |
+                KernelTraceEventParser.Keywords.Registry |
                 KernelTraceEventParser.Keywords.Process | 
                 KernelTraceEventParser.Keywords.Thread);
 
