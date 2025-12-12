@@ -13,7 +13,7 @@ This tool monitors a target process (and **child processes by default**) and cap
 
 The tool should:
 - Start monitoring and keep running in the foreground
-- Update a live console dashboard (no scrolling spam; redraw-in-place)
+- Update a **nice live console dashboard** (no scrolling spam; redraw-in-place)
 - Stop on **Ctrl+C** gracefully
 - Persist everything to **SQLite** using **EF Core**, including **EF migrations** and a **MigrationService** patterned after the referenced solution
 
@@ -24,18 +24,18 @@ The tool should:
 ### 0) Memory (required, first)
 Before planning or coding:
 
-1. **Read all files under** `.\github\memories\**\*.md` (or `*.txt`) **if they exist**.
-2. Extract any relevant lessons (build commands, Aspire patterns, EF migration gotchas, TraceEvent quirks, required privileges, etc.)
+1. Read all files under `.\github\memories\**\*.*` (treat `*.md` / `*.txt` as primary) if they exist.
+2. Extract any relevant lessons (Aspire patterns, EF migration gotchas, TraceEvent quirks, privileges, commands, etc.)
 3. Use those lessons to improve the plan and implementation.
 
 ### 0b) Memory writing (required, continuous)
-During execution, whenever you learn anything **novel** (new constraint, tricky behavior, bug fix, working snippet, command that solved an issue, etc.), you MUST record it in a new file under:
+During execution, whenever you learn anything **novel** (new constraint, tricky behavior, bug fix, working snippet, command that solved an issue, etc.), record it in a new file under:
 
 `.\github\memories\`
 
 Rules:
-- **Each prompt invocation (“session”) gets its own file.**
-- File name format (pick one and follow consistently):
+- Each prompt invocation (“session”) gets its own file.
+- File name format:
   - `.\github\memories\procwatch-session-YYYYMMDD-HHMMSS.md`
 - Append as you go; do not wait until the end.
 - Keep entries concise and actionable.
@@ -43,36 +43,42 @@ Rules:
 The session memory file must include:
 - Date/time + short summary of session goal
 - What worked / what didn’t
-- Commands used to verify (`dotnet build`, `dotnet test`, migrations commands, etc.)
+- Verification commands used (`dotnet build`, `dotnet test`, migrations commands, run commands, etc.)
 - Key decisions (ETW provider choices, fallback behavior, batching strategy)
-- Any fixes and their root cause
+- Fixes and root cause
 
 ---
 
 ## REQUIRED WORKFLOW (Plan → Implement → Verify → Iterate)
 You MUST follow this workflow:
 
-1. **Create a step-by-step plan** to fulfill the request. The plan should be broken into small, deliverable steps (repo scaffolding, DB/migrations, ETW plumbing, stats sampler, console UI, CLI wiring, Aspire AppHost wiring, tests, docs).
-2. **Iterate through the plan step-by-step**, implementing each step completely before moving to the next.
-3. **For every verifiable step**, you MUST verify it:
-   - After scaffolding: solution loads and projects reference correctly.
-   - After EF/migrations: migrations exist, DB can be created/applied at startup, basic CRUD works.
-   - After ETW wiring: monitor starts without crashes; events are captured or fallback is engaged.
-   - After CLI wiring: argument parsing works; Ctrl+C stops gracefully.
-   - After code generation: the solution **builds** and **runs** without errors.
-   - After tests are added: **all tests pass**.
-4. If verification fails, **fix and re-verify** before continuing.
-5. Keep the plan updated as you learn, but do not skip verification.
-6. As you execute steps, **write novel learnings to the session memory file** (see Memory writing section).
-
-Output should include:
-- The plan (with checkboxes)
-- The implementation (files and code)
-- Verification commands and expected results
-- Any fixes applied due to verification failures
-- Memory file updates as they occur (write them to disk, not just in chat)
+1. Create a step-by-step plan with checkboxes.
+2. Implement step-by-step; complete a step before moving on.
+3. For every verifiable step, verify it (build, run, migrations, tests, etc.).
+4. If verification fails, fix and re-verify before continuing.
+5. Keep the plan updated as you learn; do not skip verification.
+6. As you execute, write novel learnings to the session memory file (above).
 
 No TODOs. Produce working code.
+
+---
+
+## UI + CLI REQUIREMENTS (IMPORTANT)
+### Argument parsing
+- Use **System.CommandLine** (the official .NET command-line library that ships with .NET tooling ecosystem).  
+- Do NOT use Spectre.Console.Cli.
+- Implement `procwatch` with a `monitor` command and options as specified below.
+
+### Interactive console UI
+- Use **Spectre.Console** for all console rendering.
+- The CLI UI must look **polished**:
+  - Use a live layout (e.g., `AnsiConsole.Live(...)`), panels, tables, and status indicators.
+  - Redraw in place (no scrolling spam).
+  - Show clear headings, aligned columns, and compact sections.
+  - Show a footer hint: “Press Ctrl+C to stop”.
+- The UI should keep updating every interval (default 1s) with current aggregate stats + event counters + last event.
+
+Reference: https://spectreconsole.net/
 
 ---
 
@@ -81,16 +87,16 @@ Create an Aspire solution similar to the referenced repo layout:
 - `ProcWatch.AppHost` (Aspire App Host)
 - `ProcWatch.ServiceDefaults` (standard Aspire defaults)
 - `ProcWatch.MonitorService` (worker/service that does ETW + stats sampling + persistence)
-- `ProcWatch.Cli` (command-line entrypoint that users run; it wires args and connects/starts the monitor service via Aspire, and hosts the console dashboard)
+- `ProcWatch.Cli` (command-line entrypoint users run; parses args with System.CommandLine, starts monitoring via Aspire, and hosts the Spectre.Console UI)
 
-Follow the conventions from the sample repo (naming, hosting, configuration, DI, logging, health checks). Keep it simple but production-grade.
+Follow conventions from the sample repo (hosting, configuration, DI, logging, health checks).
 
 ---
 
 ## CLI requirements
 Implement:
 
-`procwatch monitor --pid <PID> --db <path> [--interval-ms <n>] [--max-events <n>] [--no-console]`
+`procwatch monitor --pid <PID> --db <path> [--interval-ms <n>] [--max-events <n>] [--no-console] [--no-children]`
 
 Also support:
 
@@ -98,14 +104,14 @@ Also support:
 
 Rules:
 - If both `--pid` and `--process` supplied, prefer `--pid`.
-- If multiple processes match `--process`, pick the **newest** instance (most recent start time).
-- **Child processes are monitored by default**. Provide an opt-out switch:
-  - `--no-children` to monitor only the target PID.
+- If multiple processes match `--process`, pick the newest instance (most recent start time).
+- Child processes are monitored by default; `--no-children` disables.
 - Default `--interval-ms` = `1000`.
-- If `--db` is omitted, default to: `procwatch-<pid>-<yyyyMMdd-HHmmss>.sqlite` in current directory.
+- If `--db` omitted, default: `procwatch-<pid>-<yyyyMMdd-HHmmss>.sqlite` in current directory.
 
 Ctrl+C:
-- Must stop ETW session cleanly, stop timers, flush EF/DB writes, and print a short summary (counts by event type + DB path).
+- Stop ETW session cleanly, stop timers, flush EF/DB writes, print summary counts + DB path.
+- If `--no-console`, do not render the UI, but still log/persist.
 
 ---
 
@@ -113,108 +119,82 @@ Ctrl+C:
 Use EF Core + SQLite.
 
 ### EF requirements
-- Implement a DbContext (e.g. `ProcWatchDbContext`).
-- Implement EF migrations and ensure they are applied at startup using a **MigrationService** patterned after the referenced repo (same concept and style).
-- The DB should be append-only; do not rewrite/delete rows unless necessary.
+- Implement `ProcWatchDbContext`.
+- Implement EF migrations.
+- Apply migrations at startup via a **MigrationService** patterned after the referenced repo (same concept/style).
+- DB is append-only.
 
 ### Schema guidance
 Use tables like:
 - `MonitoredSession` (SessionId GUID, StartTime, TargetPid, TargetProcessName, IncludeChildren, ArgsJson)
 - `ProcessInstance` (Id, SessionId, Pid, ParentPid, ProcessName, StartTime, EndTime nullable)
-- `EventRecord` (Id, SessionId, Pid, ProcessName, Timestamp, Type, Op, JsonPayload, ImportantFields columns as needed)
+- `EventRecord` (Id, SessionId, Pid, ProcessName, Timestamp, Type, Op, JsonPayload, plus queryable columns like Path/Endpoints as needed)
 - `StatsSample` (Id, SessionId, Pid, Timestamp, CpuPct, WorkingSetBytes, PrivateBytes, HandleCount, ThreadCount)
 
-Store type-specific payload in `JsonPayload` (System.Text.Json) but also include key queryable columns where useful (e.g., file path, remote endpoint).
+Store type-specific payload in `JsonPayload` (System.Text.Json) but also keep key query columns where useful.
 
-Make inserts efficient:
-- Use a bounded channel/queue for events and a single writer loop that batches inserts.
-- Keep EF change-tracking overhead low (e.g., `AddRange` + `SaveChanges` in batches; consider `AutoDetectChangesEnabled = false` inside batch scope).
+Performance:
+- Use a bounded Channel queue and a single writer loop.
+- Batch inserts; keep EF overhead low (temporary `AutoDetectChangesEnabled=false` in batching scope).
 
 ---
 
 ## Monitoring implementation (Windows-only)
 ### Primary mechanism: ETW (TraceEvent)
-Use `Microsoft.Diagnostics.Tracing.TraceEvent` to subscribe to appropriate ETW/kernel providers to capture:
-- File I/O (read/write/create/rename/delete when possible)
-- Registry operations (open/query/set/delete)
-- Image loads (DLL/EXE load events)
-- Network activity (prefer ETW if viable)
+Use `Microsoft.Diagnostics.Tracing.TraceEvent` to capture:
+- File I/O events
+- Registry operations
+- Image loads (DLL/EXE)
+- Network events (prefer ETW if viable)
 
 ### Network fallback
-If ETW network capture is unreliable or requires extra privileges:
-- Implement a fallback mode that periodically snapshots active connections for the monitored PIDs using .NET APIs (e.g. IP Helper / `System.Net.NetworkInformation`) and records diffs (new connections, closed connections).
-- Clearly label fallback records as `Source = "Snapshot"`.
+If ETW network capture isn’t viable:
+- Periodically snapshot connections for monitored PIDs (IPHelper / `System.Net.NetworkInformation`) and log diffs.
+- Label fallback records with `Source="Snapshot"`.
 
 ### Process + children tracking
-- By default, monitor target PID **and all descendants**.
-- Maintain a set of active PIDs:
-  - Start with target PID
-  - Discover children via WMI/CIM (`Win32_Process`) or Toolhelp snapshot APIs
-  - Update periodically (e.g., every 1s) and/or on process start ETW events
-- If the target process exits, keep monitoring children until all tracked processes exit (or stop immediately—choose the safer/more intuitive behavior and document it).
+- Monitor target PID and descendants by default.
+- Maintain set of active PIDs (WMI/CIM `Win32_Process` or Toolhelp snapshots); update periodically and/or on process start events.
+- If root exits, continue until all tracked PIDs exit (document behavior).
 
 ### Stats sampling
 Every `interval-ms`:
-- CPU % (per-process), working set, private bytes, handle count, thread count
-- Include a “total/aggregate” view for all monitored PIDs combined (for dashboard)
-
----
-
-## Console dashboard (live updating)
-Use `Spectre.Console` for a dashboard that refreshes in place:
-Display:
-- Target PID/name + session uptime
-- Whether children are included + count of currently tracked PIDs
-- Aggregate CPU %, working set, private bytes
-- Event counters since start (File/Net/Registry/Module)
-- Last event summary line (type/op + key details)
-
-Rules:
-- If `--no-console` then do not render the dashboard, but still log and persist.
-- Avoid flooding logs; keep console output minimal.
+- CPU %, working set, private bytes, handles, threads
+- Aggregate view for all monitored PIDs for the UI
 
 ---
 
 ## Robustness & permissions
-- Detect and message clearly if running without required privileges (ETW may require elevation). If ETW fails:
-  - Continue with stats + network snapshot mode
-  - Record an `EventRecord` of type `system` describing the failure
-- Handle:
-  - PID not found
-  - process exits immediately
-  - DB path invalid
-  - ETW session name conflicts (use unique session name per run)
+- If ETW requires elevation and fails:
+  - Continue in “stats + snapshot network” mode
+  - Record a `system` EventRecord explaining the limitation
+- Handle PID not found, early exit, invalid DB path, ETW session conflicts (unique session name).
 
 ---
 
 ## Code organization (recommended)
-Create small focused components:
-- `EtwMonitor` (ETW session setup + event callbacks)
-- `ProcessTreeTracker` (target + children PID set management)
-- `StatsSampler` (periodic stats per PID + aggregate)
+- `EtwMonitor`
+- `ProcessTreeTracker`
+- `StatsSampler`
 - `EventIngestor` (Channel + batching)
-- `ProcWatchDbContext` + entities + migrations
-- `MigrationService` (patterned after todojsaspire)
-- `ConsoleDashboard` (Spectre.Console loop driven by sampled state)
+- EF: `ProcWatchDbContext`, entities, migrations
+- `MigrationService` (like todojsaspire)
+- `ConsoleDashboard` (Spectre.Console Live UI)
+- CLI uses System.CommandLine and composes services via DI
 
-Use DI, logging, options pattern (`IOptions<ProcWatchOptions>`).
+Use options pattern + DI throughout.
 
 ---
 
 ## Deliverables
 Produce a complete working repo that:
 - Builds with `dotnet build`
-- Runs via Aspire AppHost for local orchestration
-- Provides a CLI experience that users invoke (`ProcWatch.Cli`)
-- Uses EF migrations and applies them automatically via MigrationService pattern
+- Runs via Aspire AppHost
+- CLI uses System.CommandLine for parsing and Spectre.Console for UI
+- EF migrations exist and are applied via MigrationService
 - Works on Windows 11+ (document minimum)
 
-Include `README.md` with:
-- Setup/run commands
-- Example usage
-- Notes about elevation/limitations
-
-No TODOs. Code must compile and run.
+Include README with setup/run examples and limitations.
 
 ---
 
@@ -222,21 +202,20 @@ No TODOs. Code must compile and run.
 - `Microsoft.Diagnostics.Tracing.TraceEvent`
 - `Microsoft.EntityFrameworkCore`
 - `Microsoft.EntityFrameworkCore.Sqlite`
-- `Microsoft.EntityFrameworkCore.Design` (for migrations)
+- `Microsoft.EntityFrameworkCore.Design`
 - `Spectre.Console`
-- Aspire packages consistent with Aspire 13 patterns in the referenced solution
+- Aspire packages consistent with Aspire 13 patterns in referenced solution
+- System.CommandLine package/version appropriate for .NET 10 tooling
 
 ---
 
 ## Acceptance checklist
-- [ ] Memory files read before planning; session memory file created and appended during work
-- [ ] Plan created and tracked step-by-step
-- [ ] Each verifiable step verified; failures fixed and re-verified
-- [ ] `procwatch monitor --pid ...` starts, updates dashboard, writes to SQLite
+- [ ] Memory read first; session memory file created and updated during work
+- [ ] Plan created; steps implemented + verified; failures fixed + re-verified
+- [ ] Polished Spectre.Console live UI (panels/tables, redraw-in-place, Ctrl+C hint)
+- [ ] System.CommandLine handles args (`monitor` command + options)
+- [ ] `procwatch monitor --pid ...` runs and writes to SQLite
 - [ ] Ctrl+C stops cleanly and prints summary
 - [ ] Child processes monitored by default; `--no-children` works
-- [ ] EF migrations exist and are applied via MigrationService pattern
-- [ ] File/registry/module events captured via ETW when permitted
-- [ ] Network captured via ETW or snapshot fallback with diffs
-- [ ] Stats sampled every interval and persisted
+- [ ] EF migrations exist and applied via MigrationService
 - [ ] `dotnet build` succeeds; app runs without runtime errors; tests pass
